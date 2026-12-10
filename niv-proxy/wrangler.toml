@@ -3,7 +3,7 @@ main = "worker.js"
 compatibility_date = "2026-01-01"
 
 kv_namespaces = [
-  { binding = "NIV_CACHE", id = "REPLACE_WITH_KV_NAMESPACE_ID" }
+  { binding = "NIV_CACHE", id = "4b222e8b6dec4c00a3cdd58b2a1ba50f" }
 ]
 
 [vars]

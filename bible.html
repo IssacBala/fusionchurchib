@@ -332,7 +332,7 @@ let references = [];
 // license forbids bundling/caching their text in a static file, so unlike
 // every other translation above, NIV chapters are not in BIBLE and are
 // fetched + cached in memory as the reader navigates to them). ----
-const NIV_WORKER_URL = 'https://niv-proxy.YOUR-SUBDOMAIN.workers.dev'; // set after deploying niv-proxy/
+const NIV_WORKER_URL = 'https://niv-proxy.issac7abraham.workers.dev';
 const NIV_BOOKS = [
   {code:'GEN',name:'Genesis',chapters:50},{code:'EXO',name:'Exodus',chapters:40},{code:'LEV',name:'Leviticus',chapters:27},
   {code:'NUM',name:'Numbers',chapters:36},{code:'DEU',name:'Deuteronomy',chapters:34},{code:'JOS',name:'Joshua',chapters:24},
@@ -375,7 +375,12 @@ function fetchNivChapter(bi, ci) {
     .then(r => r.json())
     .then(data => {
       if (!data.content) throw new Error(data.error || 'fetch failed');
-      nivCache[key] = parseNivContent(data.content);
+      const verses = parseNivContent(data.content);
+      const parsedCount = verses.filter(v => v !== undefined).length;
+      if (data.verseCount && parsedCount !== data.verseCount) {
+        console.warn('NIV parse mismatch for ' + key + ': expected ' + data.verseCount + ' verses, got ' + parsedCount + ' - api.bible may have changed its content format.');
+      }
+      nivCache[key] = verses;
       nivCopyright = data.copyright || '';
       if (data.fumsToken && window.fums) fums('trackView', data.fumsToken);
       if (translation === 'NIV' && currentBook === bi && currentChapter === ci) { populateVerses(); renderVerses(); }
