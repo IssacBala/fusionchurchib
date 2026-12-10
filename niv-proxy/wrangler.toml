@@ -1,0 +1,13 @@
+name = "niv-proxy"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+kv_namespaces = [
+  { binding = "NIV_CACHE", id = "4b222e8b6dec4c00a3cdd58b2a1ba50f" }
+]
+
+[vars]
+NIV_BIBLE_ID = "78a9f6124f344018-01"
+ALLOWED_ORIGIN = "https://issacbala.github.io"
+
+# Set the real secret with: wrangler secret put API_BIBLE_KEY
