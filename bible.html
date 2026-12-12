@@ -171,8 +171,8 @@
 
   #progress-bar { position: fixed; bottom: 0; left: 0; height: 2px; background: var(--gold-dim); transition: width 0.3s ease; z-index: 5; }
   #verse-counter { position: fixed; bottom: 10px; right: 246px; font-size: 11px; color: var(--text-dim); letter-spacing: 0.1em; z-index: 5; }
-  #niv-copyright { position: fixed; bottom: 10px; left: 10px; font-size: 10px; color: var(--text-dim); z-index: 5; max-width: 60%; }
-  #niv-copyright a { color: var(--gold-dim); }
+  #api-copyright { position: fixed; bottom: 10px; left: 10px; font-size: 10px; color: var(--text-dim); z-index: 5; max-width: 60%; }
+  #api-copyright a { color: var(--gold-dim); }
 
   /* REFERENCE SIDEBAR */
   #ref-sidebar {
@@ -275,6 +275,8 @@
     <button id="btn-OEB" onclick="setTranslation('OEB')">OEB*</button>
     <button id="btn-WEBBE" onclick="setTranslation('WEBBE')">WEBBE</button>
     <button id="btn-NIV" class="active" onclick="setTranslation('NIV')">NIV</button>
+    <button id="btn-NKJV" onclick="setTranslation('NKJV')">NKJV</button>
+    <button id="btn-NLT" onclick="setTranslation('NLT')">NLT</button>
   </div>
   <div class="sep"></div>
   <label>Size</label>
@@ -298,7 +300,7 @@
   </div>
   <div id="progress-bar"></div>
   <div id="verse-counter"></div>
-  <div id="niv-copyright"></div>
+  <div id="api-copyright"></div>
   </div>
 
   <div id="ref-sidebar">
@@ -328,12 +330,13 @@ let fontSize = 2.2;
 let allVerses = [];
 let references = [];
 
-// ---- NIV (fetched on demand via a Cloudflare Worker proxy; api.bible's
-// license forbids bundling/caching their text in a static file, so unlike
-// every other translation above, NIV chapters are not in BIBLE and are
-// fetched + cached in memory as the reader navigates to them). ----
-const NIV_WORKER_URL = 'https://niv-proxy.issac7abraham.workers.dev';
-const NIV_BOOKS = [
+// ---- Translations fetched on demand via a Cloudflare Worker proxy to
+// api.bible (NIV, NKJV, NLT): all still copyrighted, so unlike every
+// translation above these aren't bundled into BIBLE - chapters are fetched
+// and cached in memory as the reader navigates to them. ----
+const API_TRANSLATIONS = ['NIV', 'NKJV', 'NLT'];
+const API_WORKER_URL = 'https://niv-proxy.issac7abraham.workers.dev';
+const API_BOOKS = [
   {code:'GEN',name:'Genesis',chapters:50},{code:'EXO',name:'Exodus',chapters:40},{code:'LEV',name:'Leviticus',chapters:27},
   {code:'NUM',name:'Numbers',chapters:36},{code:'DEU',name:'Deuteronomy',chapters:34},{code:'JOS',name:'Joshua',chapters:24},
   {code:'JDG',name:'Judges',chapters:21},{code:'RUT',name:'Ruth',chapters:4},{code:'1SA',name:'1 Samuel',chapters:31},
@@ -357,58 +360,58 @@ const NIV_BOOKS = [
   {code:'2PE',name:'2 Peter',chapters:3},{code:'1JN',name:'1 John',chapters:5},{code:'2JN',name:'2 John',chapters:1},
   {code:'3JN',name:'3 John',chapters:1},{code:'JUD',name:'Jude',chapters:1},{code:'REV',name:'Revelation',chapters:22},
 ];
-const nivCache = {}; // "GEN.1" -> verse array once fetched, or 'loading'
-let nivCopyright = '';
+const apiCache = {}; // "NIV:GEN.1" -> verse array once fetched, or 'loading'
+let apiCopyright = '';
 
-function parseNivContent(content) {
+function parseApiContent(content) {
   const verses = [];
   const re = /\[(\d+)\]\s*([\s\S]*?)(?=\[\d+\]|$)/g;
   let m;
   while ((m = re.exec(content))) verses[+m[1] - 1] = m[2].trim();
   return verses;
 }
-function fetchNivChapter(bi, ci) {
-  const key = NIV_BOOKS[bi].code + '.' + (ci + 1);
-  if (nivCache[key]) return; // already loaded or in flight
-  nivCache[key] = 'loading';
-  fetch(NIV_WORKER_URL + '?book=' + NIV_BOOKS[bi].code + '&chapter=' + (ci + 1))
+function fetchApiChapter(t, bi, ci) {
+  const key = t + ':' + API_BOOKS[bi].code + '.' + (ci + 1);
+  if (apiCache[key]) return; // already loaded or in flight
+  apiCache[key] = 'loading';
+  fetch(API_WORKER_URL + '?version=' + t + '&book=' + API_BOOKS[bi].code + '&chapter=' + (ci + 1))
     .then(r => r.json())
     .then(data => {
       if (!data.content) throw new Error(data.error || 'fetch failed');
-      const verses = parseNivContent(data.content);
+      const verses = parseApiContent(data.content);
       const parsedCount = verses.filter(v => v !== undefined).length;
       if (data.verseCount && parsedCount !== data.verseCount) {
-        console.warn('NIV parse mismatch for ' + key + ': expected ' + data.verseCount + ' verses, got ' + parsedCount + ' - api.bible may have changed its content format.');
+        console.warn(key + ' parse mismatch: expected ' + data.verseCount + ' verses, got ' + parsedCount + ' - api.bible may have changed its content format.');
       }
-      nivCache[key] = verses;
-      nivCopyright = data.copyright || '';
+      apiCache[key] = verses;
+      apiCopyright = data.copyright || '';
       if (data.fumsToken && window.fums) fums('trackView', data.fumsToken);
-      if (translation === 'NIV' && currentBook === bi && currentChapter === ci) { populateVerses(); renderVerses(); }
+      if (translation === t && currentBook === bi && currentChapter === ci) { populateVerses(); renderVerses(); }
     })
     .catch(() => {
-      delete nivCache[key];
-      if (translation === 'NIV' && currentBook === bi && currentChapter === ci) {
+      delete apiCache[key];
+      if (translation === t && currentBook === bi && currentChapter === ci) {
         document.getElementById('verse-display').innerHTML =
-          '<div class="verse-block visible"><div class="verse-text">Could not load this chapter from NIV. Check your connection and try again.</div></div>';
+          '<div class="verse-block visible"><div class="verse-text">Could not load this chapter from ' + t + '. Check your connection and try again.</div></div>';
       }
     });
 }
 // Current book list / chapter count / verse array, uniform across the static
-// translations (BIBLE) and the dynamically-fetched NIV.
-function bookList(t) { return t === 'NIV' ? NIV_BOOKS : BIBLE[t]; }
-function chapterCount(t, bi) { return t === 'NIV' ? NIV_BOOKS[bi].chapters : BIBLE[t][bi].chapters.length; }
+// translations (BIBLE) and the dynamically-fetched ones (API_TRANSLATIONS).
+function bookList(t) { return API_TRANSLATIONS.includes(t) ? API_BOOKS : BIBLE[t]; }
+function chapterCount(t, bi) { return API_TRANSLATIONS.includes(t) ? API_BOOKS[bi].chapters : BIBLE[t][bi].chapters.length; }
 function chapterVerses(t, bi, ci) {
-  if (t !== 'NIV') return BIBLE[t][bi].chapters[ci];
-  const key = NIV_BOOKS[bi].code + '.' + (ci + 1);
-  const v = nivCache[key];
-  if (!v || v === 'loading') { fetchNivChapter(bi, ci); return null; }
+  if (!API_TRANSLATIONS.includes(t)) return BIBLE[t][bi].chapters[ci];
+  const key = t + ':' + API_BOOKS[bi].code + '.' + (ci + 1);
+  const v = apiCache[key];
+  if (!v || v === 'loading') { fetchApiChapter(t, bi, ci); return null; }
   return v;
 }
 
 // ---- Flat verse index ----
 function buildFlatVerses() {
   allVerses = [];
-  if (translation === 'NIV') return; // full-text search needs the whole Bible loaded; not feasible for a rate-limited remote API
+  if (API_TRANSLATIONS.includes(translation)) return; // full-text search needs the whole Bible loaded; not feasible for a rate-limited remote API
   BIBLE[translation].forEach((book, bi) => {
     book.chapters.forEach((chapter, ci) => {
       chapter.forEach((text, vi) => {
@@ -473,7 +476,7 @@ function renderVerses() {
   const display = document.getElementById('verse-display');
   if (!verses) {
     display.innerHTML = '<div class="verse-block visible"><div class="verse-text">Loading…</div></div>';
-    document.getElementById('niv-copyright').innerHTML = '';
+    document.getElementById('api-copyright').innerHTML = '';
     return;
   }
   document.getElementById('book-select').value = currentBook;
@@ -495,10 +498,11 @@ function renderVerses() {
   document.getElementById('stage').scrollTop = 0;
   const gi = getCurrentGlobalIndex();
   document.getElementById('progress-bar').style.width = (allVerses.length ? gi/allVerses.length*100 : 0) + '%';
-  document.getElementById('verse-counter').textContent = translation === 'NIV' ? '' : (gi+1) + ' / ' + allVerses.length;
-  // api.bible requires this citation + link wherever NIV text is shown
-  document.getElementById('niv-copyright').innerHTML = translation === 'NIV' && nivCopyright
-    ? escHtml(nivCopyright) + ' <a href="https://api.bible" target="_blank" rel="noopener">Powered by API.Bible</a>' : '';
+  const isApi = API_TRANSLATIONS.includes(translation);
+  document.getElementById('verse-counter').textContent = isApi ? '' : (gi+1) + ' / ' + allVerses.length;
+  // api.bible requires this citation + link wherever its text is shown
+  document.getElementById('api-copyright').innerHTML = isApi && apiCopyright
+    ? escHtml(apiCopyright) + ' <a href="https://api.bible" target="_blank" rel="noopener">Powered by API.Bible</a>' : '';
 }
 function getCurrentGlobalIndex() {
   for (let i = 0; i < allVerses.length; i++) {
@@ -522,16 +526,16 @@ function prevPair() {
   if (currentVerseIndex - 2 >= 0) { currentVerseIndex -= 2; renderVerses(); return; }
   if (currentChapter - 1 >= 0) {
     currentChapter--;
-    // shortcut: for NIV the previous chapter's verse count isn't known until
-    // it's fetched, so land on its first pair instead of its last.
-    const prevVerses = translation === 'NIV' ? null : BIBLE[translation][currentBook].chapters[currentChapter];
+    // shortcut: for an API translation the previous chapter's verse count
+    // isn't known until it's fetched, so land on its first pair instead of its last.
+    const prevVerses = API_TRANSLATIONS.includes(translation) ? null : BIBLE[translation][currentBook].chapters[currentChapter];
     currentVerseIndex = prevVerses ? Math.max(0, prevVerses.length - 2) : 0;
     populateVerses();
   } else if (currentBook - 1 >= 0) {
     currentBook--;
     const chCount = chapterCount(translation, currentBook);
     currentChapter = chCount - 1;
-    const prevVerses = translation === 'NIV' ? null : BIBLE[translation][currentBook].chapters[currentChapter];
+    const prevVerses = API_TRANSLATIONS.includes(translation) ? null : BIBLE[translation][currentBook].chapters[currentChapter];
     currentVerseIndex = prevVerses ? Math.max(0, prevVerses.length - 2) : 0;
     populateBooks(); populateChapters(); populateVerses();
   }
@@ -541,7 +545,7 @@ function prevPair() {
 function setTranslation(t) {
   const oldBook = bookList(translation)[currentBook];
   translation = t;
-  ['KJV','BBE','ASV','DBY','YLT','WEB','DRA','WBT','GNV','NHEB','OEB','WEBBE','NIV'].forEach(k => {
+  ['KJV','BBE','ASV','DBY','YLT','WEB','DRA','WBT','GNV','NHEB','OEB','WEBBE','NIV','NKJV','NLT'].forEach(k => {
     const btn = document.getElementById('btn-'+k);
     if (btn) btn.classList.toggle('active', k === t);
   });
@@ -582,7 +586,7 @@ function parseRef(q) {
   const books = bookList(translation);
   for (let bi = 0; bi < books.length; bi++) {
     if (books[bi].name.toLowerCase().startsWith(bookQ)) {
-      if (translation === 'NIV') {
+      if (API_TRANSLATIONS.includes(translation)) {
         // shortcut: verse existence isn't checked (chapter text isn't loaded
         // yet) - just the chapter range; renderVerses clamps once it loads.
         if (chapN >= 0 && chapN < books[bi].chapters) return { bookIdx: bi, chapIdx: chapN, verseIdx: verseN };
@@ -599,8 +603,8 @@ function doSearch() {
   if (q.length < 3) { searchResults.style.display='none'; return; }
   const ref = parseRef(q);
   if (ref) { goToVerse(ref.bookIdx, ref.chapIdx, ref.verseIdx); searchResults.style.display='none'; return; }
-  if (translation === 'NIV') {
-    searchResults.innerHTML = '<div class="search-item" style="color:var(--text-dim)">Word search isn\'t available for NIV (fetched on demand, not loaded in full). Try a reference like "John 3:16".</div>';
+  if (API_TRANSLATIONS.includes(translation)) {
+    searchResults.innerHTML = '<div class="search-item" style="color:var(--text-dim)">Word search isn\'t available for ' + translation + ' (fetched on demand, not loaded in full). Try a reference like "John 3:16".</div>';
     searchResults.style.display='block'; return;
   }
   const ql = q.toLowerCase();

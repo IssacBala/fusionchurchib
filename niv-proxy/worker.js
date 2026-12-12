@@ -1,15 +1,23 @@
-// Proxies NIV chapter requests to api.bible, keeping the API key server-side
-// (api.bible's own docs say not to put the key in client-side JS) and caching
-// each chapter for 30 days in KV — satisfies api.bible's "refresh cached
-// content at least every 30 days" rule and keeps us well under the 5,000
-// calls/month Starter-plan limit.
+// Proxies chapter requests (NIV, NKJV, NLT) to api.bible, keeping the API key
+// server-side (api.bible's own docs say not to put the key in client-side JS)
+// and caching each chapter for 30 days in KV — satisfies api.bible's "refresh
+// cached content at least every 30 days" rule and keeps us well under the
+// 5,000 calls/month Starter-plan limit, shared across all three versions.
 //
+// These ids aren't secret (they're public identifiers from api.bible's own
+// /bibles listing), so they live here rather than as another wrangler.toml var.
+const BIBLE_IDS = {
+  NIV: '78a9f6124f344018-01',
+  NKJV: '63097d2a0a2f7db3-01',
+  NLT: 'd6e14a625393b4da-01',
+};
+
 // Only the real 66 books/chapter-counts are accepted (not just shape-valid
 // input) so the total number of distinct upstream calls this Worker can ever
-// make is bounded at ~1,189 (the real number of Bible chapters) even if
-// someone scripts requests directly against this public URL - otherwise
-// anyone who found it could script a request per (book, nonsense-chapter)
-// pair and exhaust the account's monthly api.bible quota.
+// make per version is bounded at ~1,189 (the real number of Bible chapters)
+// even if someone scripts requests directly against this public URL -
+// otherwise anyone who found it could script a request per (book,
+// nonsense-chapter) pair and exhaust the account's monthly api.bible quota.
 const CHAPTER_COUNTS = {
   GEN:50, EXO:40, LEV:27, NUM:36, DEU:34, JOS:24, JDG:21, RUT:4, '1SA':31, '2SA':24,
   '1KI':22, '2KI':25, '1CH':29, '2CH':36, EZR:10, NEH:13, EST:10, JOB:42, PSA:150, PRO:31,
@@ -36,15 +44,17 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
 
     const url = new URL(request.url);
+    const version = (url.searchParams.get('version') || '').toUpperCase();
+    const bibleId = BIBLE_IDS[version];
     const book = (url.searchParams.get('book') || '').toUpperCase();
     const chapter = parseInt(url.searchParams.get('chapter') || '', 10);
     const maxChapter = CHAPTER_COUNTS[book];
-    if (!maxChapter || !Number.isInteger(chapter) || chapter < 1 || chapter > maxChapter) {
-      return json({ error: 'invalid book/chapter' }, 400, corsHeaders);
+    if (!bibleId || !maxChapter || !Number.isInteger(chapter) || chapter < 1 || chapter > maxChapter) {
+      return json({ error: 'invalid version/book/chapter' }, 400, corsHeaders);
     }
 
     const chapterId = `${book}.${chapter}`;
-    const cacheKey = `niv:${chapterId}`;
+    const cacheKey = `${version}:${chapterId}`;
 
     const cached = await env.NIV_CACHE.get(cacheKey, 'json');
     if (cached) return json(cached, 200, corsHeaders);
@@ -52,7 +62,7 @@ export default {
     if (!inflight.has(cacheKey)) {
       inflight.set(
         cacheKey,
-        fetchAndCache(chapterId, cacheKey, env).finally(() => inflight.delete(cacheKey))
+        fetchAndCache(bibleId, chapterId, cacheKey, env).finally(() => inflight.delete(cacheKey))
       );
     }
     try {
@@ -64,9 +74,9 @@ export default {
   },
 };
 
-async function fetchAndCache(chapterId, cacheKey, env) {
+async function fetchAndCache(bibleId, chapterId, cacheKey, env) {
   const apiRes = await fetch(
-    `https://rest.api.bible/v1/bibles/${env.NIV_BIBLE_ID}/chapters/${chapterId}?content-type=text&include-verse-numbers=true`,
+    `https://rest.api.bible/v1/bibles/${bibleId}/chapters/${chapterId}?content-type=text&include-verse-numbers=true`,
     { headers: { 'api-key': env.API_BIBLE_KEY } }
   );
   if (!apiRes.ok) {
